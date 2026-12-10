@@ -20,6 +20,22 @@ function extent(start, end) {
   return position(start) + ' → ' + position(end);
 }
 
+export function seatShort(seat) {
+  return typeof seat === 'string' && seat ? seat.slice(0, 8) : '无席标识';
+}
+
+function byteLabel(bytes) {
+  if (!bytes || !Number.isSafeInteger(bytes.start) || !Number.isSafeInteger(bytes.end)) {
+    return null;
+  }
+  return bytes.start + ' – ' + bytes.end + ' 字节（' + (bytes.end - bytes.start) + ' 字节）';
+}
+
+function badge(text, tone) {
+  const element = node('span', text, 'badge badge-' + tone);
+  return element;
+}
+
 function table(headers, rows) {
   const element = node('table');
   const head = node('thead');
@@ -95,19 +111,36 @@ export function paintBuild(target, entry) {
 export function paintInspection(target, result) {
   const { bounds, inspection, decision } = result;
   const heading = node('h3', extent(bounds.start, bounds.end));
-  const summary = node('p', '已确认 ' + inspection.verified + ' / ' + inspection.units + ' 个 UTF-16 单元');
+  const byteText = byteLabel(bounds.bytes);
+  const meta = node('p', '已确认 ' + inspection.verified + ' / ' + inspection.units + ' 个 UTF-16 单元'
+    + (byteText ? ' · 原字节选区 ' + byteText : ''));
   const regionRows = decision.assignments.map(item => [
     item.region,
     item.owner,
     item.units,
     item.evidence.join(', ') || '待采集',
   ]);
-  const children = [heading, summary, table(['责任区', '维护组', '覆盖长度', '现场'], regionRows)];
+  const children = [heading, meta, table(['责任区', '维护组', '覆盖长度', '现场'], regionRows)];
   if (decision.issues.length) {
     children.push(table(['待处理', '范围'], decision.issues.map(issue => [
       reason(issue.reason),
       issue.region ?? extent(issue.start, issue.end),
     ])));
+  }
+  const checkout = result.checkout ?? [];
+  if (checkout.length) {
+    const checkoutDetails = node('details');
+    checkoutDetails.open = decision.allowed;
+    checkoutDetails.append(node('summary', '签出对应源码 · ' + checkout.length + ' 段'));
+    for (const span of checkout) {
+      const group = node('details');
+      const rangeText = extent(span.start, span.end)
+        + ' · 源码字节 ' + byteLabel(span.bytes)?.replace(' 字节（', '（');
+      group.append(node('summary', span.source + ' · ' + span.region + ' / ' + span.owner + ' · ' + rangeText));
+      group.append(node('pre', span.text));
+      checkoutDetails.append(group);
+    }
+    children.push(checkoutDetails);
   }
   const details = node('details');
   details.append(node('summary', '逐段映射'));
@@ -152,7 +185,7 @@ export function paintRegion(target, value, select) {
 }
 
 export function paintCapture(target, run, focus) {
-  const header = node('h3', run.id + ' · 浏览器现场');
+  const header = node('h3', run.id + ' · 席 ' + seatShort(run.seat) + ' · 浏览器现场');
   const duration = (run.finished - run.started).toFixed(2);
   const resource = node('p', '演练 ' + duration + ' ms · 脚本 ' + run.resource.decodedBodySize + ' 字节');
   const details = run.events.map(event => {
@@ -188,13 +221,25 @@ export function paintHistory(target, state, open) {
 
 export function paintPacket(target, packet) {
   const title = node('h3', '已领取 ' + packet.id.slice(0, 12));
-  const summary = node('p', packet.witnesses.length + ' 条现场证据 · ' + packet.excerpts.length + ' 个源码摘录');
-  const items = packet.excerpts.map(item => {
-    const group = node('details');
-    group.append(node('summary', item.source + ' · ' + extent(item.start, item.end)));
-    group.append(node('pre', item.text));
-    return group;
-  });
+  const metaParts = [
+    packet.witnesses.length + ' 条现场证据 · ' + packet.excerpts.length + ' 个源码摘录',
+    '现场号 ' + (packet.run ?? '—') + ' · 签发席 ' + seatShort(packet.seat),
+  ];
+  const byteText = byteLabel(packet.selection?.bytes);
+  if (byteText) {
+    metaParts.push('原字节选区 ' + byteText);
+  }
+  const summary = node('p', metaParts.join(' · '));
+  if (packet.reissuedFrom) {
+    const chain = node('p');
+    chain.append(badge('换发', 'ok'));
+    chain.append(document.createTextNode(' 换发自旧票 ' + packet.reissuedFrom.slice(0, 12)
+      + '（旧票现场 ' + (packet.scene?.number ?? packet.run ?? '—') + '，席 '
+      + seatShort(packet.scene?.seat ?? packet.seat) + '）'));
+    target.replaceChildren(title, summary, chain);
+  } else {
+    target.replaceChildren(title, summary);
+  }
   const save = button('下载交接 JSON', () => {
     const body = new Blob([JSON.stringify(packet, null, 2) + '\n'], { type: 'application/json' });
     const url = URL.createObjectURL(body);
@@ -206,5 +251,78 @@ export function paintPacket(target, packet) {
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   });
-  target.replaceChildren(title, summary, save, ...items);
+  target.append(save);
+  const items = packet.excerpts.map(item => {
+    const group = node('details');
+    const sourceBytes = byteLabel(item.sourceBytes);
+    group.append(node('summary', item.source + ' · ' + extent(item.start, item.end)
+      + (sourceBytes ? ' · ' + sourceBytes : '')));
+    group.append(node('pre', item.text));
+    return group;
+  });
+  target.append(...items);
+}
+
+function issueCodes(verification) {
+  return (verification?.issues ?? []).map(item => item.code).join(', ') || '无';
+}
+
+export function paintTicketImport(target, view, actions) {
+  const { ticket, verification, currentBuild, buildMatch, canLocate, canReissue } = view;
+  const children = [];
+  children.push(node('h3', '票 ' + (ticket?.id ? ticket.id.slice(0, 12) : '（无票号）')));
+  const badges = node('p');
+  badges.append(badge(buildMatch ? '同一构建' : '其他构建', buildMatch ? 'ok' : 'bad'));
+  badges.append(document.createTextNode(' 票构建 ' + String(ticket?.build ?? '—').slice(0, 12)
+    + ' · 本机当前 ' + String(currentBuild ?? '—').slice(0, 12)));
+  children.push(badges);
+  children.push(node('p', '票内现场编号 ' + (ticket?.run ?? '—')
+    + ' · 签发席 ' + seatShort(ticket?.seat)
+    + (ticket?.seat ? '（' + String(ticket.seat).slice(0, 8) + '…）' : '（旧版票不含席标识）')));
+  const selectionBytes = ticket?.selection?.bytes;
+  if (selectionBytes) {
+    children.push(node('p', '原字节选区 ' + byteLabel(selectionBytes)
+      + ' · 行列 ' + extent(ticket.selection.start, ticket.selection.end)));
+  } else if (ticket?.selection?.start && ticket?.selection?.end) {
+    children.push(node('p', '原选区 ' + extent(ticket.selection.start, ticket.selection.end)));
+  }
+  const check = node('p');
+  check.append(badge(verification?.valid ? '票复核通过' : '票复核未过',
+    verification?.valid ? 'ok' : 'bad'));
+  check.append(document.createTextNode(' 问题：' + issueCodes(verification)));
+  children.push(check);
+
+  if (!buildMatch) {
+    children.push(node('p', '这张票来自另一构建，本机只可查看票内冻结的源码摘录；不能定位到当前构建，也不能据此换票。', 'view-note view-note-blocked'));
+  } else if (!verification?.valid || !canLocate) {
+    children.push(node('p', '票内容与本构建的对应关系未通过复核，只供查看，不能据此换票。', 'view-note view-note-blocked'));
+  } else {
+    children.push(node('p', '同一构建且复核通过：可在本席定位原选区并检查；换发必须先在本席重新采集现场（本席的现场号同样从 r1 起编，但席标识不同）。', 'view-note'));
+  }
+
+  const actionsRow = node('div', undefined, 'ticket-actions');
+  if (canLocate) {
+    actionsRow.append(button('在本席定位原选区', actions.locate));
+  }
+  if (canReissue) {
+    const reissue = button('重新采集现场并换发', actions.reissue);
+    reissue.className = 'primary';
+    actionsRow.append(reissue);
+  }
+  children.push(actionsRow);
+
+  const excerpts = ticket?.excerpts ?? [];
+  if (excerpts.length) {
+    const details = node('details');
+    details.open = !buildMatch;
+    details.append(node('summary', '票内冻结源码摘录 · ' + excerpts.length + ' 段（查看用）'));
+    for (const item of excerpts) {
+      const group = node('details');
+      group.append(node('summary', item.source + ' · ' + extent(item.start, item.end)));
+      group.append(node('pre', item.text));
+      details.append(group);
+    }
+    children.push(details);
+  }
+  target.replaceChildren(...children);
 }

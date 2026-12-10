@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { digest, list, localSource, SourceCatalog } from '../origin/catalog.mjs';
+import { ByteGrid } from '../origin/bytes.mjs';
 import { RegionBook } from '../origin/regions.mjs';
 import { MapDocument } from '../maps/document.mjs';
 import { TraceIndex } from '../maps/trace.mjs';
@@ -65,6 +66,7 @@ export function openPublication(manifest, bundle, rawMap, sources) {
   verifyPublication(manifest, document, catalog, regions);
   const trace = new TraceIndex(document, catalog, regions);
   const occurrences = new RegionOccurrences(trace);
+  const bytes = new ByteGrid(bundle, manifest.file);
   const id = digest(JSON.stringify(manifest));
   return {
     id,
@@ -76,5 +78,6 @@ export function openPublication(manifest, bundle, rawMap, sources) {
     document,
     trace,
     occurrences,
+    bytes,
   };
 }

@@ -5,6 +5,7 @@ import { loadWorkspace } from '../assembly/workspace.mjs';
 import { publish, readPublication } from '../assembly/publication.mjs';
 import { readiness } from '../review/readiness.mjs';
 import { checkReceipt } from '../review/receipt-check.mjs';
+import { readSelection } from '../review/decision.mjs';
 import { serveWorkspace } from '../web/server.mjs';
 import {
   contextText,
@@ -48,16 +49,27 @@ async function serve(workspace, port) {
 }
 
 function trace(workspace, options) {
-  let start = options.from;
-  let end = options.to;
-  if (options.window) {
-    const window = workspace.manifest.windows.find(item => item.id === options.window);
-    if (!window) {
-      throw new Error('unknown publication window: ' + options.window);
+  let result;
+  if (options.bytes) {
+    const bounds = readSelection(workspace, {
+      build: workspace.id,
+      mode: 'bytes',
+      bytes: options.bytes,
+    });
+    result = workspace.trace.inspect(bounds.start, bounds.end);
+    result.bytes = bounds.bytes;
+  } else {
+    let start = options.from;
+    let end = options.to;
+    if (options.window) {
+      const window = workspace.manifest.windows.find(item => item.id === options.window);
+      if (!window) {
+        throw new Error('unknown publication window: ' + options.window);
+      }
+      ({ start, end } = window);
     }
-    ({ start, end } = window);
+    result = workspace.trace.inspect(start, end);
   }
-  const result = workspace.trace.inspect(start, end);
   show(result, coverageText, options.json);
 }
 

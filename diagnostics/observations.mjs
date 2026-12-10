@@ -28,9 +28,10 @@ function resourceTiming(raw, url) {
 }
 
 export class ObservationLog {
-  constructor(workspace, resource) {
+  constructor(workspace, resource, seat = null) {
     this.workspace = workspace;
     this.resource = resource;
+    this.seat = seat;
     this.sites = new Map(workspace.manifest.sites.map(item => [item.label, item.region]));
     this.runs = [];
     this.next = 1;
@@ -80,6 +81,7 @@ export class ObservationLog {
     }
     const run = {
       id: 'r' + this.next,
+      seat: this.seat,
       build: batch.build,
       resource: timing,
       started,
@@ -104,6 +106,7 @@ export class ObservationLog {
       const accepted = run.events.filter(event => !event.reason);
       return {
         id: run.id,
+        seat: run.seat ?? null,
         duration: run.finished - run.started,
         labels: run.events.map(event => event.label),
         accepted: accepted.length,

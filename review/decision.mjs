@@ -1,17 +1,49 @@
 import { readPoint } from '../origin/text.mjs';
+import { normalizeByteRange } from '../origin/bytes.mjs';
+
+function bytesForUnits(workspace, fromUnit, untilUnit) {
+  try {
+    return {
+      start: workspace.bytes.byteAtUnit(fromUnit),
+      end: workspace.bytes.byteAtUnit(untilUnit),
+    };
+  } catch {
+    // A point boundary inside a surrogate pair has no UTF-8 character edge;
+    // byte preservation is only guaranteed for character-aligned ranges.
+    return null;
+  }
+}
 
 export function readSelection(workspace, raw) {
   if (!raw || raw.build !== workspace.id) {
     throw new Error('select a window in the current build');
   }
-  const start = readPoint(raw.start);
-  const end = readPoint(raw.end);
+  let start;
+  let end;
+  let bytes = null;
+  const byteRange = normalizeByteRange(raw);
+  if (byteRange && (raw.bytes !== undefined || raw.startByte !== undefined
+      || raw.byteStart !== undefined || Array.isArray(raw.bytes) || raw.mode === 'bytes')) {
+    // Explicit byte input: boundaries are UTF-8 character edges and are
+    // converted to the UTF-16 points used by the trace and source map.
+    const range = workspace.bytes.interval(byteRange.start, byteRange.end);
+    const grid = workspace.trace.grid;
+    start = grid.position(range.startUnit);
+    end = grid.position(range.endUnit);
+    bytes = { start: range.startByte, end: range.endByte };
+  } else {
+    start = readPoint(raw.start);
+    end = readPoint(raw.end);
+    const pointRange = workspace.trace.grid.interval(start, end);
+    bytes = bytesForUnits(workspace, pointRange.from, pointRange.until);
+  }
   const range = workspace.trace.grid.interval(start, end);
   return {
     build: workspace.id,
     start: range.start,
     end: range.end,
     units: range.length,
+    bytes,
   };
 }
 
@@ -90,6 +122,7 @@ export function assess(workspace, selection, run) {
     allowed: issues.length === 0 && assignments.length > 0,
     build: workspace.id,
     run: run?.id ?? null,
+    seat: run?.seat ?? null,
     selection: bounds,
     verified: coverage.verified,
     assignments,

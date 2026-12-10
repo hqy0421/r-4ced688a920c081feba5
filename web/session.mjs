@@ -2,20 +2,22 @@ import { randomUUID } from 'node:crypto';
 import { ObservationLog } from '../diagnostics/observations.mjs';
 import { HandoffDesk } from '../review/handoff.mjs';
 import { readSelection } from '../review/decision.mjs';
+import { checkoutSelection } from '../review/checkout.mjs';
 import { readPoint } from '../origin/text.mjs';
 
 export class WorkSession {
   constructor(workspace, resource) {
     this.workspace = workspace;
-    this.observations = new ObservationLog(workspace, resource);
-    this.handoff = new HandoffDesk(workspace, this.observations);
     this.id = randomUUID();
+    this.observations = new ObservationLog(workspace, resource, this.id);
+    this.handoff = new HandoffDesk(workspace, this.observations, this.id);
   }
 
   open() {
     const { manifest, document, occurrences } = this.workspace;
     return {
       session: this.id,
+      seat: this.id,
       build: this.workspace.id,
       title: manifest.title,
       resource: this.observations.resource,
@@ -26,6 +28,7 @@ export class WorkSession {
       sites: manifest.sites,
       regions: occurrences.overview(),
       text: this.workspace.bundle,
+      utf8Bytes: this.workspace.bytes.total,
     };
   }
 
@@ -33,10 +36,13 @@ export class WorkSession {
     const bounds = readSelection(this.workspace, input);
     const inspection = this.workspace.trace.inspect(bounds.start, bounds.end);
     const context = this.workspace.trace.context(bounds.start);
+    const checkout = checkoutSelection(this.workspace, bounds);
     return {
       bounds,
       inspection,
       context,
+      checkout: checkout.spans,
+      checkoutGaps: checkout.gaps,
       decision: this.handoff.evaluate(bounds, input.run),
     };
   }
@@ -57,8 +63,14 @@ export class WorkSession {
     return this.workspace.trace.context(position);
   }
 
+  importTicket(input) {
+    const ticket = input?.ticket && typeof input.ticket === 'object' ? input.ticket : input;
+    return this.handoff.importTicket(ticket);
+  }
+
   status() {
     return {
+      seat: this.id,
       captures: this.observations.summary(),
       handoffs: this.handoff.inventory(),
     };

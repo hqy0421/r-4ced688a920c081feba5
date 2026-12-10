@@ -11,6 +11,7 @@
 <header>
   <div class="brand">MapAtlas</div>
   <span id="build-id" class="mono"></span>
+  <span id="seat-id" class="seat-badge" title="本席会话标识；不同席的相同现场编号靠它分辨"></span>
 </header>
 <main>
   <h1 id="title">源码映射交接</h1>
@@ -33,7 +34,14 @@
         <label>结束列<input type="number" min="1" id="end-column"></label>
       </div>
       <p>行列从 1 起算，列按 UTF-16 计，终点字符不计入选区。</p>
-      <button id="read-text">采用脚本中选区</button>
+      <div class="coordinates byte-coordinates">
+        <label>起始字节<input type="number" min="0" step="1" id="start-byte" placeholder="0"></label>
+        <label>结束字节<input type="number" min="1" step="1" id="end-byte" placeholder="UTF-8 偏移"></label>
+        <button id="inspect-bytes" type="button">检查字节选区</button>
+        <button id="bytes-from-text" type="button">脚本选区转字节</button>
+      </div>
+      <p class="hint">字节范围取自编辑器中同一构建的生成文件，按 UTF-8 字节从 0 起算、左闭右开。边界切进半个字符，或选区跨过没有出处的拼装正文时，检查会停下且不能签发。</p>
+      <button id="read-text">采用脚本中选区（行列）</button>
       <button id="show-text">定位所填范围</button>
       <div id="inspection"></div>
     </section>
@@ -47,6 +55,16 @@
       <section id="capture-info"><h2>现场记录</h2></section>
     </aside>
   </div>
+  <section id="ticket-desk">
+    <h2>打开交接票 · 另一席换发</h2>
+    <p class="hint">载入接班人从另一席拿到的交接 JSON。票与本机当前构建一致时，可从同一构建定位原选区；换发必须在本席重新采集现场。票属于其他构建、或尚未采集本席现场时，旧票只供查看。</p>
+    <div class="ticket-open">
+      <input type="file" id="ticket-file" accept=".json,application/json">
+      <textarea id="ticket-paste" rows="3" placeholder="也可把交接 JSON 粘贴到这里"></textarea>
+      <button id="import-ticket" type="button">打开票</button>
+    </div>
+    <div id="ticket-view"></div>
+  </section>
   <section><h2>已签发交接</h2><div id="history"></div><div id="packet"></div></section>
   <details><summary>本次拼装清单</summary><div id="layout"></div></details>
 </main>

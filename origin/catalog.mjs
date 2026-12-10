@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { TextGrid } from './text.mjs';
+import { ByteGrid } from './bytes.mjs';
 
 export function digest(content) {
   return createHash('sha256').update(content, 'utf8').digest('hex');
@@ -60,6 +61,7 @@ export class SourceCatalog {
         text: entry.text,
         hash,
         grid: new TextGrid(entry.text, name),
+        bytes: new ByteGrid(entry.text, name),
       });
     }
     if (this.documents.size === 0) {

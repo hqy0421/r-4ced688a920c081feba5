@@ -45,6 +45,7 @@ export const commands = {
       window: { kind: 'string', help: 'published window id' },
       from: { kind: 'point', help: 'one-based starting LINE:COLUMN' },
       to: { kind: 'point', help: 'one-based exclusive ending LINE:COLUMN' },
+      bytes: { kind: 'byterange', help: 'UTF-8 byte range START-END into the generated file' },
       json: { kind: 'flag', help: 'emit JSON' },
     },
   },
@@ -89,6 +90,13 @@ function convert(value, kind) {
     }
     case 'point':
       return coordinate(value);
+    case 'byterange': {
+      const match = /^([0-9]+)-([0-9]+)$/.exec(value);
+      if (!match) {
+        throw new Error('expected UTF-8 byte range START-END');
+      }
+      return { start: Number(match[1]), end: Number(match[2]) };
+    }
     default:
       return value;
   }
@@ -148,10 +156,15 @@ export function parseArguments(args) {
     }
   }
   if (name === 'trace') {
-    const named = Boolean(options.window);
-    const ranged = Boolean(options.from && options.to);
-    if (named === ranged || (named && (options.from || options.to))) {
-      throw new Error('use --window or both --from and --to');
+    const modes = [
+      Boolean(options.window),
+      Boolean(options.from && options.to),
+      Boolean(options.bytes),
+    ].filter(Boolean).length;
+    const mixed = (options.window && (options.from || options.to))
+      || (options.bytes && (options.window || options.from || options.to));
+    if (modes !== 1 || mixed) {
+      throw new Error('use --window, both --from and --to, or --bytes START-END');
     }
   }
   return { command: name, options };

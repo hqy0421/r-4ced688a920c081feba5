@@ -64,7 +64,11 @@ export function dispatch(session, operation, input) {
     case 'status':
       return session.status();
     case 'issue':
-      return session.handoff.issue(input, input.run);
+      return session.handoff.issue(input, input.run, { reissue: input.reissue ?? null });
+    case 'import-ticket':
+    case 'open-ticket':
+    case 'load-ticket':
+      return session.importTicket(input);
     case 'pickup':
       return session.handoff.pickup(input.id);
     default:

@@ -81,6 +81,9 @@ export function coverageText(value) {
     'Trace ' + interval(value.start, value.end),
     row('Attributed units', value.verified + '/' + value.units),
   ];
+  if (value.bytes) {
+    lines.push(row('UTF-8 bytes', value.bytes.start + '-' + value.bytes.end));
+  }
   for (const [region, units] of Object.entries(value.regions)) {
     lines.push(row(region, units));
   }
